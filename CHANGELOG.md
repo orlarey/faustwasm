@@ -2,6 +2,11 @@
 
 Release notes start at 0.21.0. Dates come from the version commits. Each version links to its full commit history since the previous release.
 
+## 0.25.1-exp.2 (`@orlarey/faustwasm`)
+
+- The package holds `assets/standalone/faust-ui` again: without it, the pages and the PWAs that `faust2wasm` writes had no user interface.
+- The package is built, tested and published by GitHub Actions.
+
 ## 0.25.1-exp.1 (`@orlarey/faustwasm`)
 
 - Faust compiler of orlarey/faust, branch `backends-spectral`, commit `316df1f21`: `ondemand`, `upsampling`, `downsampling`, `interleaved`, `oneof`, `spectral` and `convolve` compile to WebAssembly.

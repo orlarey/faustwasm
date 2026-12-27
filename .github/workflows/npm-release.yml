@@ -1,0 +1,76 @@
+name: Release @orlarey/faustwasm (npm)
+
+# Builds the package and publishes it to npm.
+#
+#   1. bump `version` in package.json (and the lock: npm install --package-lock-only)
+#   2. git commit, push, then: git tag v0.0.0-exp.0 && git push fork v0.0.0-exp.0
+#
+# Or run manually from the Actions tab (workflow_dispatch), which GitHub offers
+# when this file is on the default branch; with `dry_run`, everything but the
+# publication.
+#
+# No npm token: npm's TRUSTED PUBLISHING (OIDC). GitHub proves to npm that the
+# publish comes from this workflow of this repository; nothing secret is
+# stored. Set up once on npmjs.com, in the package's Settings > Trusted
+# publishing: GitHub Actions, user `orlarey`, repository `faustwasm`, workflow
+# `npm-release.yml`, allowed action "npm publish". A new configuration expires
+# when no version is published with it within 2 days.
+# Needs npm >= 11.5.1 and Node >= 22.14 (docs.npmjs.com/trusted-publishers).
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, test and pack, but do not publish'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # the OIDC token npm's trusted publishing asks for
+
+jobs:
+  publish:
+    name: build · test · publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+      # Trusted publishing needs a recent npm, whatever Node ships.
+      - run: npm install -g npm@^11.15.0 && node --version && npm --version
+
+      - name: Check tag matches version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          TAG="${GITHUB_REF_NAME#v}"
+          [ "$PKG" = "$TAG" ] || { echo "tag $TAG != package.json $PKG"; exit 1; }
+
+      - run: npm ci
+
+      # The steps of `npm run build`, one after the other: that script runs some
+      # of them in the background, and a package made before they end is
+      # incomplete.
+      - run: npm run build-cjs
+      - run: npm run build-cjs-bundle
+      - run: npm run build-esm
+      - run: npm run build-esm-bundle
+      - run: npm run build-types
+      - run: npm run build-types-bundle
+      - run: npm run postbuild
+
+      - run: npm test
+
+      - name: Check the content of the package
+        run: node test/package-content.mjs
+
+      # A prerelease version needs an explicit tag. Every version of this
+      # package is one, so the last one is `latest`.
+      - name: Publish to npm (trusted publishing, no token)
+        run: npm publish --access public --tag latest ${{ inputs.dry_run && '--dry-run' || '' }}

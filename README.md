@@ -12,7 +12,7 @@ What it adds:
 It takes the place of the official package without a change in the code of an application, by an alias in `package.json`:
 
 ```json
-"@grame/faustwasm": "npm:@orlarey/faustwasm@0.25.1-exp.1"
+"@grame/faustwasm": "npm:@orlarey/faustwasm@0.25.1-exp.2"
 ```
 
 The rest of this page is the documentation of `@grame/faustwasm`.
