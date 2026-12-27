@@ -1,3 +1,4 @@
+import { convolveCoefficients, type ConvolveItem } from './ConvolveResponses';
 import type {
     FaustMonoDspInstance,
     FaustPolyDspInstance,
@@ -937,6 +938,8 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
     // Soundfile handling
     protected fSoundfiles: SoundfileItem[] = [];
     protected fSoundfileBuffers: LooseFaustDspFactory['soundfiles'] = {};
+    // Responses of the convolutions
+    protected fConvolves: ConvolveItem[] = [];
     /** Keep the end of memory offset before soundfiles */
     protected fEndMemory: number;
 
@@ -1193,6 +1196,19 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
                 url: item.url,
                 index: item.index,
                 basePtr: -1
+            });
+        } else if (item.type === 'convolve') {
+            const ratio = item.meta?.find((meta) => meta.clock_ratio);
+            this.fConvolves.push({
+                paths: [item.address, item.shortname, item.label],
+                files: FaustBaseWebAudioDsp.splitSoundfileNames(item.url),
+                channels: item.channels!,
+                length: item.length!,
+                dataBytes: item.data_bytes!,
+                index: item.index,
+                ratio: ratio ? Number(ratio.clock_ratio) : 1,
+                data: 0,
+                current: 0
             });
         }
     };
@@ -1639,6 +1655,76 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
         for (const { name, url } of this.fSoundfiles) {
             this.loadSoundfile(allocator, baseDSP, name, url);
         }
+    }
+
+    /**
+     * Prepare the responses of the convolutions, once: every voice reads the same ones.
+     *
+     * @param items : the convolutions of a program
+     * @param allocator : the wasm memory allocator
+     * @param memory : the wasm memory
+     * @param api : the instance that prepares them
+     * @param sampleRate : the rate of the context
+     */
+    protected prepareConvolves(
+        items: ConvolveItem[],
+        allocator: WasmAllocator,
+        memory: WebAssembly.Memory,
+        api: IFaustDspInstance,
+        sampleRate: number
+    ) {
+        for (const item of items) {
+            const { channels, length, dataBytes, files } = item;
+            const coefficients = allocator.alloc(8 * channels * length);
+            const block = allocator.alloc(dataBytes * files.length + 56);
+            item.data = (block + 63) & ~63;
+            files.forEach((file, response) => {
+                new Float64Array(
+                    memory.buffer,
+                    coefficients,
+                    channels * length
+                ).set(
+                    convolveCoefficients(
+                        this.fSoundfileBuffers?.[file],
+                        channels,
+                        length,
+                        sampleRate * item.ratio
+                    )
+                );
+                const done = api.prepare?.(
+                    0,
+                    item.index,
+                    coefficients,
+                    item.data + response * dataBytes
+                );
+                if (!done)
+                    throw new Error(`Response ${file} cannot be prepared !`);
+            });
+        }
+    }
+
+    /**
+     * Give the responses to a DSP: `init` leaves its convolutions without any.
+     *
+     * @param items : the convolutions of its program
+     * @param memory : the wasm memory
+     * @param baseDSP : the DSP struct (either a monophonic DSP or a polyphonic voice) in the wasm memory
+     */
+    protected installConvolves(
+        items: ConvolveItem[],
+        memory: WebAssembly.Memory,
+        baseDSP: number
+    ) {
+        if (items.length === 0) return;
+        const HEAP32 = new Int32Array(memory.buffer);
+        for (const { index, data, files, current } of items) {
+            HEAP32.set([current, files.length, data], (baseDSP + index) >> 2);
+        }
+    }
+
+    /** The convolution that a path names */
+    protected findConvolve(path: string): ConvolveItem | undefined {
+        return this.fConvolves.find((item) => item.paths.includes(path));
     }
 
     protected updateOutputs() {
@@ -2122,10 +2208,37 @@ export class FaustMonoWebAudioDsp
             // Init soundfiles memory
             this.initSoundfileMemory(allocator, this.fDSP);
         }
+
+        // The responses of the convolutions, after the DSP memory, or after the soundfiles
+        if (this.fConvolves.length > 0) {
+            const allocator = new WasmAllocator(
+                this.fInstance.memory,
+                this.fSoundfiles.length > 0
+                    ? this.fInstance.memory.buffer.byteLength
+                    : this.fEndMemory
+            );
+            this.prepareConvolves(
+                this.fConvolves,
+                allocator,
+                this.fInstance.memory,
+                this.fInstance.api,
+                sampleRate
+            );
+            this.installConvolves(
+                this.fConvolves,
+                this.fInstance.memory,
+                this.fDSP
+            );
+        }
     }
 
     init() {
         this.fInstance.api.init(this.fDSP, this.fSampleRate);
+        this.installConvolves(
+            this.fConvolves,
+            this.fInstance.memory,
+            this.fDSP
+        );
     }
 
     instanceInit() {
@@ -2243,7 +2356,8 @@ export class FaustMonoWebAudioDsp
     // Public API
     compute(
         input:
-            Float32Array[] | ((input: Float32Array[] | Float64Array[]) => void),
+            | Float32Array[]
+            | ((input: Float32Array[] | Float64Array[]) => void),
         output:
             | Float32Array[]
             | ((output: Float32Array[] | Float64Array[]) => void),
@@ -2363,6 +2477,15 @@ export class FaustMonoWebAudioDsp
         // which the binding coerces to offset 0: a typo, or a path kept from
         // an older version of the DSP, silently wrote over the head of the
         // DSP struct and came back out as a full-scale spike.
+        const convolve = this.findConvolve(path);
+        if (convolve) {
+            convolve.current = Math.trunc(value);
+            return this.installConvolves(
+                this.fConvolves,
+                this.fInstance.memory,
+                this.fDSP
+            );
+        }
         const index = this.fPathTable[path];
         if (index === undefined) return this.warnUnknownPath(path, 'ignored');
         if (this.fPlotHandler)
@@ -2371,6 +2494,8 @@ export class FaustMonoWebAudioDsp
         this.callInputParamHandler(path, this.getParamValue(path));
     }
     getParamValue(path: string) {
+        const convolve = this.findConvolve(path);
+        if (convolve) return convolve.current;
         const index = this.fPathTable[path];
         if (index === undefined) {
             this.warnUnknownPath(path, 'returning 0');
@@ -2591,6 +2716,8 @@ export class FaustPolyWebAudioDsp
     extends FaustBaseWebAudioDsp
     implements IFaustPolyWebAudioDsp
 {
+    /** The convolutions of the voices, the first ones of fConvolves; the others are those of the effect */
+    private fVoiceConvolves = 0;
     private fInstance: FaustPolyDspInstance;
     private fEffect!: number;
     private fJSONEffect: FaustDspMeta | null;
@@ -2795,6 +2922,7 @@ export class FaustPolyWebAudioDsp
 
         // Setup GUI
         FaustBaseWebAudioDsp.parseUI(this.fJSONDsp.ui, this.fUICallback);
+        this.fVoiceConvolves = this.fConvolves.length;
         if (this.fJSONEffect)
             FaustBaseWebAudioDsp.parseUI(this.fJSONEffect.ui, this.fUICallback);
 
@@ -2831,12 +2959,52 @@ export class FaustPolyWebAudioDsp
                 this.initSoundfileMemory(allocator, this.fJSONDsp.size * voice);
             }
         }
+
+        // The responses of the convolutions: the voices share theirs, the effect has its own
+        if (this.fConvolves.length > 0) {
+            const allocator = new WasmAllocator(
+                this.fInstance.memory,
+                this.fSoundfiles.length > 0
+                    ? this.fInstance.memory.buffer.byteLength
+                    : this.fEndMemory
+            );
+            const { memory, voiceAPI, effectAPI } = this.fInstance;
+            this.prepareConvolves(
+                this.fConvolves.slice(0, this.fVoiceConvolves),
+                allocator,
+                memory,
+                voiceAPI,
+                sampleRate
+            );
+            if (effectAPI)
+                this.prepareConvolves(
+                    this.fConvolves.slice(this.fVoiceConvolves),
+                    allocator,
+                    memory,
+                    effectAPI,
+                    sampleRate
+                );
+            this.installAllConvolves();
+        }
+    }
+
+    private installAllConvolves() {
+        const { memory, voices } = this.fInstance;
+        const items = this.fConvolves.slice(0, this.fVoiceConvolves);
+        for (let voice = 0; voice < voices; voice++)
+            this.installConvolves(items, memory, this.fJSONDsp.size * voice);
+        this.installConvolves(
+            this.fConvolves.slice(this.fVoiceConvolves),
+            memory,
+            this.fEffect
+        );
     }
 
     init() {
         this.fVoiceTable.forEach((voice) => voice.init(this.fSampleRate));
         if (this.fInstance.effectAPI)
             this.fInstance.effectAPI.init(this.fEffect, this.fSampleRate);
+        this.installAllConvolves();
     }
 
     instanceInit() {
@@ -3237,6 +3405,11 @@ export class FaustPolyWebAudioDsp
         // voice at once. Effect parameters are in the table too -- the effect
         // UI is parsed into it in the constructor -- so this rejects only
         // paths that belong to neither.
+        const convolve = this.findConvolve(path);
+        if (convolve) {
+            convolve.current = Math.trunc(value);
+            return this.installAllConvolves();
+        }
         const index = this.fPathTable[path];
         if (index === undefined) return this.warnUnknownPath(path, 'ignored');
         if (this.fPlotHandler)
@@ -3255,6 +3428,8 @@ export class FaustPolyWebAudioDsp
         this.callInputParamHandler(path, this.getParamValue(path));
     }
     getParamValue(path: string) {
+        const convolve = this.findConvolve(path);
+        if (convolve) return convolve.current;
         const index = this.fPathTable[path];
         if (index === undefined) {
             this.warnUnknownPath(path, 'returning 0');

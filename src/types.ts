@@ -175,6 +175,10 @@ export interface FaustUIInputItem {
     max?: number;
     step?: number;
     meta?: FaustUIMeta[];
+    /** `convolve`: its channels, the coefficients of a channel, the bytes of a prepared response */
+    channels?: number;
+    length?: number;
+    data_bytes?: number;
 }
 export interface FaustUIOutputItem {
     type: FaustUIOutputType;
@@ -198,14 +202,22 @@ export interface FaustUIMeta {
 export type FaustUIGroupType = 'vgroup' | 'hgroup' | 'tgroup';
 export type FaustUIOutputType = 'hbargraph' | 'vbargraph';
 export type FaustUIInputType =
-    'vslider' | 'hslider' | 'button' | 'checkbox' | 'nentry' | 'soundfile';
+    | 'vslider'
+    | 'hslider'
+    | 'button'
+    | 'checkbox'
+    | 'nentry'
+    | 'soundfile'
+    | 'convolve';
 export interface FaustUIGroup {
     type: FaustUIGroupType;
     label: string;
     items: FaustUIItem[];
 }
 export type FaustUIType =
-    FaustUIGroupType | FaustUIOutputType | FaustUIInputType;
+    | FaustUIGroupType
+    | FaustUIOutputType
+    | FaustUIInputType;
 
 export interface AudioParamDescriptor {
     automationRate?: AutomationRate;

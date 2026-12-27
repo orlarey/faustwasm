@@ -92,6 +92,22 @@ export interface IFaustDspInstance {
      * @param value - the parameter value
      */
     setParamValue($dsp: number, index: number, value: number): void;
+
+    /**
+     * Prepare a response of an element `convolve`, in a program that has some.
+     *
+     * @param $dsp - the DSP pointer
+     * @param index - the element, by its index in the JSON
+     * @param $coefficients - its N channels of M coefficients, float64
+     * @param $data - where the prepared response is written, aligned on 64 bytes
+     * @return 0 when no element has this index
+     */
+    prepare?(
+        $dsp: number,
+        index: number,
+        $coefficients: number,
+        $data: number
+    ): number;
 }
 
 /**
@@ -166,6 +182,9 @@ export class FaustDspInstance implements IFaustDspInstance {
     }
     instanceResetUserInterface($dsp: number) {
         this.fExports.instanceResetUserInterface($dsp);
+    }
+    prepare($dsp: number, index: number, $coefficients: number, $data: number) {
+        return this.fExports.prepare?.($dsp, index, $coefficients, $data) ?? 0;
     }
     setParamValue($dsp: number, index: number, value: number) {
         this.fExports.setParamValue($dsp, index, value);

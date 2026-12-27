@@ -90,7 +90,7 @@ class SoundfileReader {
         // forced every caller to guard a case that cannot happen.
         const soundfiles: Record<string, AudioData | null> = {};
         const callback = (item: FaustUIItem) => {
-            if (item.type === 'soundfile') {
+            if (item.type === 'soundfile' || item.type === 'convolve') {
                 const urls = FaustBaseWebAudioDsp.splitSoundfileNames(item.url);
                 // soundfiles.map[item.label] = urls;
                 urls.filter((url) => url.trim().length > 0).forEach(
