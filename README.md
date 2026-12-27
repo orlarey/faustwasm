@@ -1,3 +1,22 @@
+# FaustWasm, experimental build
+
+> [!IMPORTANT]
+> `@orlarey/faustwasm` is an experimental build of [`@grame/faustwasm`](https://github.com/grame-cncm/faustwasm) 0.25.1, by GRAME, under the same license (LGPL 2.1). It embeds a Faust compiler under development ([orlarey/faust](https://github.com/orlarey/faust), branch `backends-spectral`, commit `316df1f21`), whose code differs from that of the published compiler for every program. For anything else than trying what follows, use `@grame/faustwasm`.
+
+What it adds:
+
+- the **clock regions**: `ondemand`, `upsampling`, `downsampling`, `interleaved`, `oneof`;
+- **`spectral(N, R, d, P)`**, a processing in the frequency domain;
+- **`convolve("label", N, M)`**, a partitioned convolution, with its responses loaded as those of `soundfile`.
+
+It takes the place of the official package without a change in the code of an application, by an alias in `package.json`:
+
+```json
+"@grame/faustwasm": "npm:@orlarey/faustwasm@0.25.1-exp.1"
+```
+
+The rest of this page is the documentation of `@grame/faustwasm`.
+
 # FaustWasm
 
 The FaustWasm library presents a convenient, high-level API that wraps around [Faust](https://faust.grame.fr) compiler. This library's interface is primarily designed for [TypeScript](https://www.typescriptlang.org/) usage, although it also provides API descriptions and documentation for pure JavaScript. The WebAssembly version of the Faust Compiler, compatible with both [Node.js](https://nodejs.org) and web browsers, has been compiled using [Emscripten](https://emscripten.org/) 6.0.3.

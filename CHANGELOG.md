@@ -2,6 +2,11 @@
 
 Release notes start at 0.21.0. Dates come from the version commits. Each version links to its full commit history since the previous release.
 
+## 0.25.1-exp.1 (`@orlarey/faustwasm`)
+
+- Faust compiler of orlarey/faust, branch `backends-spectral`, commit `316df1f21`: `ondemand`, `upsampling`, `downsampling`, `interleaved`, `oneof`, `spectral` and `convolve` compile to WebAssembly.
+- The responses of the elements of `convolve("label", N, M)` are loaded as the files of `soundfile`.
+
 ## Unreleased
 
 - The npm package now includes this changelog.
