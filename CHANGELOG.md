@@ -2,6 +2,13 @@
 
 Release notes start at 0.21.0. Dates come from the version commits. Each version links to its full commit history since the previous release.
 
+## 0.25.1-exp.3 (`@orlarey/faustwasm`)
+
+- Faust compiler of orlarey/faust, branch `master-dev-efficiency`, commit `9cd182496`.
+- The bins of `spectral` are computed over the blocks that follow a frame, and not in one block, also when a bin has numbers, integers or smoothers of its own; their code is a loop, so that the modules are smaller (`spectralFreeze`: 66 KB instead of 599).
+- A remainder (`%`) by a smoothed or modulated value is no longer refused with `-ftz 1`, in single precision, when its divisor cannot be 0.
+- The programs with clock regions (`ondemand`, `interleaved`, `spectral`...) compile with `-nocert` too.
+
 ## 0.25.1-exp.2 (`@orlarey/faustwasm`)
 
 - The package holds `assets/standalone/faust-ui` again: without it, the pages and the PWAs that `faust2wasm` writes had no user interface.
