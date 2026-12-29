@@ -1,18 +1,19 @@
 # FaustWasm, experimental build
 
 > [!IMPORTANT]
-> `@orlarey/faustwasm` is an experimental build of [`@grame/faustwasm`](https://github.com/grame-cncm/faustwasm) 0.25.1, by GRAME, under the same license (LGPL 2.1). It embeds a Faust compiler under development ([grame-cncm/faust](https://github.com/grame-cncm/faust), branch `master-dev-efficiency`, commit `9cd182496`), whose code differs from that of the published compiler for every program. For anything else than trying what follows, use `@grame/faustwasm`.
+> `@orlarey/faustwasm` is an experimental build of [`@grame/faustwasm`](https://github.com/grame-cncm/faustwasm) 0.25.1, by GRAME, under the same license (LGPL 2.1). It embeds a Faust compiler under development ([grame-cncm/faust](https://github.com/grame-cncm/faust), branch `master-dev-efficiency`, commit `c46fecf75`), whose code differs from that of the published compiler for every program. For anything else than trying what follows, use `@grame/faustwasm`.
 
 What it adds:
 
 - the **clock regions**: `ondemand`, `upsampling`, `downsampling`, `interleaved`, `oneof`;
 - **`spectral(N, R, d, P)`**, a processing in the frequency domain;
-- **`convolve("label", N, M)`**, a partitioned convolution, with its responses loaded as those of `soundfile`.
+- **`convolve("label", N, M)`**, a partitioned convolution, with its responses loaded as those of `soundfile`;
+- the **bargraphs of the same name** in a group are gathered in a group of that name, where they are `1`, `2`, `3`... in the order of the inputs they depend on.
 
 It takes the place of the official package without a change in the code of an application, by an alias in `package.json`:
 
 ```json
-"@grame/faustwasm": "npm:@orlarey/faustwasm@0.25.1-exp.3"
+"@grame/faustwasm": "npm:@orlarey/faustwasm@0.25.1-exp.4"
 ```
 
 The rest of this page is the documentation of `@grame/faustwasm`.

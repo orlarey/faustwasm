@@ -2,6 +2,11 @@
 
 Release notes start at 0.21.0. Dates come from the version commits. Each version links to its full commit history since the previous release.
 
+## 0.25.1-exp.4 (`@orlarey/faustwasm`)
+
+- Faust compiler of grame-cncm/faust, branch `master-dev-efficiency`, commit `c46fecf75`.
+- Several bargraphs of the same name in the same group, on different signals, are gathered in a group of that name, where they are `1`, `2`, `3`... in the order of the inputs they depend on. They had the same path before, and `getParamValue` gave the value of one of them only.
+
 ## 0.25.1-exp.3 (`@orlarey/faustwasm`)
 
 - Faust compiler of grame-cncm/faust, branch `master-dev-efficiency`, commit `9cd182496`.
