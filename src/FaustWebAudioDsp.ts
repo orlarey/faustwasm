@@ -20,7 +20,21 @@ import FaustSensors, {
 } from './FaustSensors';
 
 // Public API
-export type OutputParamHandler = (path: string, value: number) => void;
+export type OutputParamHandler = (
+    path: string,
+    value: number,
+    range?: OutputParamRange
+) => void;
+/**
+ * The smallest and the largest value a bargraph had at the end of the blocks
+ * computed since the last report, the reported value among them: a bargraph is
+ * reported every 6 blocks. Values that are not finite are left out; there is no
+ * range when none is finite, nor for a value that is not a bargraph.
+ */
+export interface OutputParamRange {
+    min: number;
+    max: number;
+}
 export type InputParamHandler = (path: string, value: number) => void;
 export type ComputeHandler = (buffer_size: number) => void;
 export type PlotHandler = (
@@ -933,6 +947,8 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
     // UI items path
     protected fInputsItems: string[] = [];
     protected fOutputsItems: string[] = [];
+    // Their values since the last report
+    protected fOutputsRanges: OutputParamRange[] = [];
     protected fDescriptor: FaustUIInputItem[] = [];
 
     // Soundfile handling
@@ -1728,16 +1744,29 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
     }
 
     protected updateOutputs() {
-        if (
-            this.fOutputsItems.length > 0 &&
-            this.fOutputHandler &&
-            this.fOutputsTimer-- === 0
-        ) {
-            this.fOutputsTimer = 5;
-            this.fOutputsItems.forEach((item) =>
-                this.fOutputHandler?.(item, this.getParamValue(item))
+        if (this.fOutputsItems.length === 0 || !this.fOutputHandler) return;
+        const report = this.fOutputsTimer-- === 0;
+        if (report) this.fOutputsTimer = 5;
+        this.fOutputsItems.forEach((item, i) => {
+            const value = this.getParamValue(item);
+            const range = (this.fOutputsRanges[i] ??= {
+                min: Infinity,
+                max: -Infinity
+            });
+            if (Number.isFinite(value)) {
+                if (value < range.min) range.min = value;
+                if (value > range.max) range.max = value;
+            }
+            if (!report) return;
+            const { min, max } = range;
+            range.min = Infinity;
+            range.max = -Infinity;
+            this.fOutputHandler?.(
+                item,
+                value,
+                min <= max ? { min, max } : undefined
             );
-        }
+        });
     }
 
     // Public API
@@ -1787,6 +1816,7 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 
     setOutputParamHandler(handler: OutputParamHandler | null) {
         this.fOutputHandler = handler;
+        this.fOutputsRanges = [];
     }
     getOutputParamHandler() {
         return this.fOutputHandler;
@@ -2356,8 +2386,7 @@ export class FaustMonoWebAudioDsp
     // Public API
     compute(
         input:
-            | Float32Array[]
-            | ((input: Float32Array[] | Float64Array[]) => void),
+            Float32Array[] | ((input: Float32Array[] | Float64Array[]) => void),
         output:
             | Float32Array[]
             | ((output: Float32Array[] | Float64Array[]) => void),

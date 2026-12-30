@@ -2,6 +2,11 @@
 
 Release notes start at 0.21.0. Dates come from the version commits. Each version links to its full commit history since the previous release.
 
+## 0.25.1-exp.5 (`@orlarey/faustwasm`)
+
+- Faust compiler, commit `abbfa1d7c`: the bargraphs, and what only they need, are computed once per block and not at every sample. A program with many meters costs much less (32 meters: 3 ms per second of sound instead of 60, on a Mac M1).
+- The handler of `setOutputParamHandler` has a third argument, `range: { min, max }`: the smallest and the largest value the bargraph had at the end of the blocks computed since the last report. A bargraph is reported every 6 blocks: a display that shows how far a value goes no longer misses the 5 others.
+
 ## 0.25.1-exp.4 (`@orlarey/faustwasm`)
 
 - Faust compiler of grame-cncm/faust, branch `master-dev-efficiency`, commit `c46fecf75`.

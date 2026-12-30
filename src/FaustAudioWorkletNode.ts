@@ -141,7 +141,7 @@ export class FaustAudioWorkletNode<
 
     protected handleMessageAux = (e: MessageEvent) => {
         if (e.data.type === 'out-param' && this.fOutputHandler) {
-            this.fOutputHandler(e.data.path, e.data.value);
+            this.fOutputHandler(e.data.path, e.data.value, e.data.range);
         } else if (e.data.type === 'in-param') {
             if (e.data.fromNode === false)
                 this.fAudioThreadValues[e.data.path] = e.data.value;

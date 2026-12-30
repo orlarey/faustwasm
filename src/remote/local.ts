@@ -105,8 +105,8 @@ export class FaustLocalSound implements IFaustRemoteControl {
         for (const path of dsp.getParams())
             node.setParamValue(path, dsp.getParamValue(path));
         // The UI shows what the local DSP does
-        node.setOutputParamHandler((path, value) =>
-            this.#outputHandler?.(path, value)
+        node.setOutputParamHandler((path, value, range) =>
+            this.#outputHandler?.(path, value, range)
         );
         node.setInputParamHandler((path, value) =>
             this.#inputHandler?.(path, value)

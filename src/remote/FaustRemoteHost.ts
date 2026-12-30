@@ -286,8 +286,8 @@ export class FaustRemoteHost extends EventTargetBase {
         this.#previousInput = node.getInputParamHandler();
         const previousOutput = this.#previousOutput;
         const previousInput = this.#previousInput;
-        this.#outputHandler = (path, value) => {
-            previousOutput?.(path, value);
+        this.#outputHandler = (path, value, range) => {
+            previousOutput?.(path, value, range);
             this.#onOutput(path, value);
         };
         this.#inputHandler = (path, value) => {

@@ -814,8 +814,13 @@ const getFaustAudioWorkletProcessor = <Poly extends boolean = false>(
             this.port.start();
 
             // Setup output handler
-            this.fDSPCode.setOutputParamHandler((path, value) =>
-                this.port.postMessage({ path, value, type: 'out-param' })
+            this.fDSPCode.setOutputParamHandler((path, value, range) =>
+                this.port.postMessage({
+                    path,
+                    value,
+                    range,
+                    type: 'out-param'
+                })
             );
             this.fDSPCode.setInputParamHandler((path, value) =>
                 this.port.postMessage({
@@ -879,8 +884,13 @@ const getFaustAudioWorkletProcessor = <Poly extends boolean = false>(
             this.port.start();
 
             // Setup output handler
-            this.fDSPCode.setOutputParamHandler((path, value) =>
-                this.port.postMessage({ path, value, type: 'out-param' })
+            this.fDSPCode.setOutputParamHandler((path, value, range) =>
+                this.port.postMessage({
+                    path,
+                    value,
+                    range,
+                    type: 'out-param'
+                })
             );
             this.fDSPCode.setInputParamHandler((path, value) =>
                 this.port.postMessage({
