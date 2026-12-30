@@ -189,6 +189,9 @@ export interface FaustUIOutputItem {
     min?: number;
     max?: number;
     meta?: FaustUIMeta[];
+    /** `graph`: the number of values of a capture, the place of its position in the memory */
+    size?: number;
+    position?: number;
 }
 export interface FaustUIMeta {
     [order: number]: string;
@@ -200,7 +203,7 @@ export interface FaustUIMeta {
     [key: string]: string | undefined;
 }
 export type FaustUIGroupType = 'vgroup' | 'hgroup' | 'tgroup';
-export type FaustUIOutputType = 'hbargraph' | 'vbargraph';
+export type FaustUIOutputType = 'hbargraph' | 'vbargraph' | 'graph';
 export type FaustUIInputType =
     | 'vslider'
     | 'hslider'
@@ -215,9 +218,7 @@ export interface FaustUIGroup {
     items: FaustUIItem[];
 }
 export type FaustUIType =
-    | FaustUIGroupType
-    | FaustUIOutputType
-    | FaustUIInputType;
+    FaustUIGroupType | FaustUIOutputType | FaustUIInputType;
 
 export interface AudioParamDescriptor {
     automationRate?: AutomationRate;

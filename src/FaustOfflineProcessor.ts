@@ -13,6 +13,7 @@ import {
     PlotHandler,
     NonFiniteHandler
 } from './FaustWebAudioDsp';
+import type { GraphHandler, GraphReading } from './FaustGraph';
 import { AudioParamDescriptor, FaustUIItem } from './types';
 
 /**
@@ -151,6 +152,16 @@ export class FaustOfflineProcessor<Poly extends boolean = false> {
 
     setOutputParamHandler(handler: OutputParamHandler) {
         this.fDSPCode.setOutputParamHandler(handler);
+    }
+    getGraphs() {
+        return this.fDSPCode.getGraphs();
+    }
+    setGraphHandler(
+        path: string,
+        handler: GraphHandler | null,
+        reading: GraphReading = 'image'
+    ) {
+        return this.fDSPCode.setGraphHandler(path, handler, reading);
     }
     getOutputParamHandler() {
         return this.fDSPCode.getOutputParamHandler();

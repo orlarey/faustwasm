@@ -10,6 +10,7 @@ import type {
     PlotHandler,
     NonFiniteHandler
 } from './FaustWebAudioDsp';
+import type { GraphHandler, GraphReading } from './FaustGraph';
 
 /**
  * Base class for Monophonic and Polyphonic ScriptProcessorNode
@@ -148,6 +149,16 @@ export class FaustScriptProcessorNode<
 
     setOutputParamHandler(handler: OutputParamHandler) {
         this.fDSPCode.setOutputParamHandler(handler);
+    }
+    getGraphs() {
+        return this.fDSPCode.getGraphs();
+    }
+    setGraphHandler(
+        path: string,
+        handler: GraphHandler | null,
+        reading: GraphReading = 'image'
+    ) {
+        return this.fDSPCode.setGraphHandler(path, handler, reading);
     }
     getOutputParamHandler() {
         return this.fDSPCode.getOutputParamHandler();

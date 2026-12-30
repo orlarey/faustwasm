@@ -20,6 +20,7 @@ export * from './FaustDspInstance';
 export * from './FaustOfflineProcessor';
 export * from './FaustScriptProcessorNode';
 export * from './FaustWebAudioDsp';
+export type { GraphHandler, GraphReading } from './FaustGraph';
 export * from './FaustDspGenerator';
 export * from './LibFaust';
 

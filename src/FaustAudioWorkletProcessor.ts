@@ -7,6 +7,7 @@ import type {
     FaustMonoWebAudioDsp,
     FaustPolyWebAudioDsp
 } from './FaustWebAudioDsp';
+import { GraphPort } from './FaustGraph';
 import type {
     AudioParamDescriptor,
     AudioWorkletGlobalScope,
@@ -251,6 +252,7 @@ const getFaustAudioWorkletProcessor = <Poly extends boolean = false>(
          * Sorted by frame, then by arrival. `process` drains everything up to
          * the end of the block it is about to render; the rest waits.
          */
+        protected fGraphPorts: Map<string, GraphPort> = new Map();
         protected fEventQueue: FaustTimedEventSeq[] = [];
         protected fEventSeq = 0;
 
@@ -684,6 +686,24 @@ const getFaustAudioWorkletProcessor = <Poly extends boolean = false>(
                     } else {
                         this.fDSPCode.setPlotHandler(null);
                     }
+                    break;
+                }
+                // Graph read on demand, into the buffers of the node
+                case 'graph-read': {
+                    const { path, id, reading, buffers } = msg;
+                    if (!reading) {
+                        this.fGraphPorts.delete(path);
+                        this.fDSPCode.readGraph(path, null, 'image');
+                        break;
+                    }
+                    const port = new GraphPort(this.port, path, id, buffers);
+                    this.fGraphPorts.set(path, port);
+                    this.fDSPCode.readGraph(path, port.sink, reading);
+                    break;
+                }
+                case 'graph-buffer': {
+                    const port = this.fGraphPorts.get(msg.path);
+                    if (port?.id === msg.id) port?.giveBack(msg.buffer);
                     break;
                 }
                 // Non-finite guard set on demand

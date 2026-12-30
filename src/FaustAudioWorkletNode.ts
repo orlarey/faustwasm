@@ -15,9 +15,19 @@ import type {
     LooseFaustDspFactory,
     FaustDspMeta,
     FaustUIInputItem,
-    FaustUIItem
+    FaustUIItem,
+    FaustUIOutputItem
 } from './types';
+import {
+    makeBuffers,
+    type GraphHandler,
+    type GraphMessage,
+    type GraphReading
+} from './FaustGraph';
 import { FaustAudioWorkletNodeCommunicator } from './FaustAudioWorkletCommunicator';
+
+/** The render quantum, fixed by the Web Audio API. */
+const kBlockSize = 128;
 
 /**
  * Base class for Monophonic and Polyphonic AudioWorkletNode
@@ -60,6 +70,11 @@ export class FaustAudioWorkletNode<
      * processor.
      */
     protected fParamValues: Record<string, number> | null = null;
+    protected fGraphs: FaustUIOutputItem[] = [];
+    /** The graphs being read. A value sent for an older reading is dropped. */
+    private fGraphReadings: Map<string, { id: number; handler: GraphHandler }> =
+        new Map();
+    private fGraphId = 0;
     #hasAccInput = false;
     #hasGyrInput = false;
 
@@ -127,6 +142,8 @@ export class FaustAudioWorkletNode<
                     if (acc) this.#hasAccInput = true;
                     if (gyr) this.#hasGyrInput = true;
                 });
+            } else if (item.type === 'graph') {
+                this.fGraphs.push(item);
             }
         };
 
@@ -150,8 +167,28 @@ export class FaustAudioWorkletNode<
             this.fPlotHandler(e.data.value, e.data.index, e.data.events);
         } else if (e.data.type === 'nonfinite' && this.fNonFiniteHandler) {
             this.fNonFiniteHandler();
+        } else if (e.data.type === 'graph') {
+            this.showGraph(e.data);
         }
     };
+
+    /** Give the values to the handler, then the buffer to the processor. */
+    private showGraph(data: GraphMessage) {
+        const { path, id, buffer, count, lost } = data;
+        const reading = this.fGraphReadings.get(path);
+        if (!reading || reading.id !== id) return;
+        const giveBack = () =>
+            this.port.postMessage({ type: 'graph-buffer', path, id, buffer }, [
+                buffer.buffer
+            ]);
+        let done: void | Promise<unknown> = undefined;
+        try {
+            done = reading.handler(buffer.subarray(0, count), lost);
+        } finally {
+            if (!done) giveBack();
+        }
+        if (done) done.then(giveBack, giveBack);
+    }
 
     // Accelerometer and gyroscope handlers
     private handleDeviceMotion = ({
@@ -230,6 +267,37 @@ export class FaustAudioWorkletNode<
         if (this.fOutputHandler) {
             this.fOutputHandler(path, value);
         }
+    }
+
+    getGraphs() {
+        return this.fGraphs;
+    }
+
+    setGraphHandler(
+        path: string,
+        handler: GraphHandler | null,
+        reading: GraphReading = 'image'
+    ) {
+        const graph = this.getGraphs().find((item) => item.address === path);
+        if (!graph) return false;
+        this.fGraphReadings.delete(path);
+        const id = ++this.fGraphId;
+        if (!handler) {
+            this.port.postMessage({ type: 'graph-read', path, id });
+            return true;
+        }
+        this.fGraphReadings.set(path, { id, handler });
+        const buffers = makeBuffers(
+            graph.size!,
+            reading,
+            kBlockSize,
+            this.context.sampleRate
+        );
+        this.port.postMessage(
+            { type: 'graph-read', path, id, reading, buffers },
+            buffers.map((buffer) => buffer.buffer)
+        );
+        return true;
     }
 
     setInputParamHandler(handler: InputParamHandler | null) {
@@ -552,6 +620,12 @@ export class FaustPolyAudioWorkletNode
     }
 
     // Public API
+
+    /** Each voice has its own graphs: none is read. */
+    getGraphs() {
+        return [];
+    }
+
     // `keyOn` and `keyOff` are inherited: the base posts the same message,
     // which the processor routes to the polyphonic DSP.
 

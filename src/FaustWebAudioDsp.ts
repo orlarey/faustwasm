@@ -11,6 +11,7 @@ import type {
     FaustUIGroup,
     FaustUIInputItem,
     FaustUIItem,
+    FaustUIOutputItem,
     LooseFaustDspFactory
 } from './types';
 import FaustSensors, {
@@ -18,6 +19,14 @@ import FaustSensors, {
     Curve,
     UpdatableValueConverter
 } from './FaustSensors';
+import {
+    GraphReader,
+    handlerSink,
+    readingLength,
+    type GraphHandler,
+    type GraphReading,
+    type GraphSink
+} from './FaustGraph';
 
 // Public API
 export type OutputParamHandler = (
@@ -519,6 +528,30 @@ export interface IFaustBaseWebAudioDsp {
     getOutputParamHandler(): OutputParamHandler | null;
 
     /**
+     * Get the graphs of the program, `graph("label", N, min, max)`: their
+     * address, their number of values (`size`), their bounds and metadata.
+     *
+     * A polyphonic DSP gives none: each voice has its own.
+     */
+    getGraphs(): FaustUIOutputItem[];
+
+    /**
+     * Read the values of a graph. There is one handler per graph: a new one
+     * replaces the last. A graph without a handler costs nothing.
+     *
+     * @param path - the address of the graph
+     * @param handler - receives the values; null stops the reading
+     * @param reading - `image` (default): captures of N values,
+     * `stream`: the values as they come
+     * @return false when there is no graph at this address
+     */
+    setGraphHandler(
+        path: string,
+        handler: GraphHandler | null,
+        reading?: GraphReading
+    ): boolean;
+
+    /**
      * Call the output parameter handler with a path and value.
      *
      * @param path - the path to the wanted parameter (retrieved using 'getParams' method)
@@ -951,6 +984,10 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
     protected fOutputsRanges: OutputParamRange[] = [];
     protected fDescriptor: FaustUIInputItem[] = [];
 
+    // The graphs, and what reads them
+    protected fGraphs: FaustUIOutputItem[] = [];
+    protected fGraphReaders: Map<string, GraphReader> = new Map();
+
     // Soundfile handling
     protected fSoundfiles: SoundfileItem[] = [];
     protected fSoundfileBuffers: LooseFaustDspFactory['soundfiles'] = {};
@@ -980,6 +1017,8 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
     protected fInBase: number[] = [];
     protected fOutBase: number[] = [];
     protected fHEAP32!: Int32Array;
+    /** Real view of the memory, for the graphs, kept like `fHEAP32` */
+    protected fHEAPF!: Float32Array | Float64Array;
 
     protected fBufferSize: number;
     protected fPtrSize: number;
@@ -1058,6 +1097,9 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
             registerPath(item.address);
             registerPath(item.shortname);
             registerPath(item.label);
+        } else if (item.type === 'graph') {
+            // Not a parameter: its values are read by setGraphHandler
+            this.fGraphs.push(item);
         } else if (
             item.type === 'vslider' ||
             item.type === 'hslider' ||
@@ -1743,6 +1785,59 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
         return this.fConvolves.find((item) => item.paths.includes(path));
     }
 
+    getGraphs() {
+        return this.fGraphs;
+    }
+
+    setGraphHandler(
+        path: string,
+        handler: GraphHandler | null,
+        reading: GraphReading = 'image'
+    ) {
+        const graph = this.getGraphs().find((item) => item.address === path);
+        if (!graph) return false;
+        const length = readingLength(graph.size!, reading, this.fBufferSize);
+        return this.readGraph(
+            path,
+            handler && handlerSink(handler, length),
+            reading
+        );
+    }
+
+    /**
+     * Read a graph with a sink, which sees the values in the memory of the
+     * DSP and says whether it took them.
+     */
+    readGraph(path: string, sink: GraphSink | null, reading: GraphReading) {
+        const graph = this.getGraphs().find((item) => item.address === path);
+        if (!graph) return false;
+        this.fGraphReaders.delete(path);
+        if (sink) {
+            const reader = new GraphReader(graph, reading, sink);
+            reader.start(this.fHEAP32, this.graphBase);
+            this.fGraphReaders.set(path, reader);
+        }
+        return true;
+    }
+
+    /** The DSP struct that holds the graphs, in the wasm memory */
+    protected get graphBase() {
+        return 0;
+    }
+
+    /** Between two blocks: the program does not write its graphs then. */
+    protected updateGraphs() {
+        if (this.fGraphReaders.size === 0) return;
+        this.fGraphReaders.forEach((reader) =>
+            reader.read(
+                this.fHEAPF,
+                this.fHEAP32,
+                this.graphBase,
+                this.fBufferSize
+            )
+        );
+    }
+
     protected updateOutputs() {
         if (this.fOutputsItems.length === 0 || !this.fOutputHandler) return;
         const report = this.fOutputsTimer-- === 0;
@@ -2170,6 +2265,7 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
 
     destroy() {
         this.fDestroyed = true;
+        this.fGraphReaders.clear();
         this.fOutputHandler = null;
         this.fInputHandler = null;
         this.fComputeHandler = null;
@@ -2362,6 +2458,7 @@ export class FaustMonoWebAudioDsp
         // Record where each channel starts: `setBufferOffset` overwrites the
         // tables between slices, so they stop being a record of that.
         this.fHEAP32 = HEAP32;
+        this.fHEAPF = HEAPF;
         this.fInBase = [];
         for (let chan = 0; chan < this.getNumInputs(); chan++) {
             this.fInBase[chan] = HEAP32[(this.fAudioInputs >> 2) + chan];
@@ -2381,6 +2478,10 @@ export class FaustMonoWebAudioDsp
         this.fAudioInputs: ${this.fAudioInputs}
         this.fAudioOutputs: ${this.fAudioOutputs}
         this.fDSP: ${this.fDSP}`;
+    }
+
+    protected get graphBase() {
+        return this.fDSP;
     }
 
     // Public API
@@ -2455,6 +2556,7 @@ export class FaustMonoWebAudioDsp
 
         // Update bargraph
         this.updateOutputs();
+        this.updateGraphs();
 
         // No NaN or Inf leaves the DSP
         this.clearNonFinite();
@@ -2753,8 +2855,6 @@ export class FaustPolyWebAudioDsp
     private fAudioMixing!: number;
     private fAudioMixingHalf!: number;
     private fMixingBase: number[] = [];
-    /** Float view of the memory, kept from `initMemory` like `fHEAP32`. */
-    private fHEAPF!: Float32Array | Float64Array;
     private fVoiceTable: FaustWebAudioDspVoice[];
     private fSampleRate: number;
 
@@ -3279,6 +3379,11 @@ export class FaustPolyWebAudioDsp
             );
         }
         return FaustWebAudioDspVoice.kNoVoice;
+    }
+
+    /** Each voice has its own graphs: none is read. */
+    getGraphs() {
+        return [];
     }
 
     // Public API

@@ -2,6 +2,11 @@
 
 Release notes start at 0.21.0. Dates come from the version commits. Each version links to its full commit history since the previous release.
 
+## 0.25.1-exp.6 (`@orlarey/faustwasm`)
+
+- Faust compiler, commit `a31bcdd67`: the primitive `graph("label", N, min, max)`, a bargraph that shows N consecutive values of a signal. It has two inputs, `start` and `x`, and gives `x`: a capture starts where `start` is not 0.
+- `getGraphs()` gives the graphs of a program, and `setGraphHandler(path, handler, reading)` reads one: captures of N values (`image`), for a waveform, shown while they fill when they last, or the values as they come (`stream`), for a spectrum. A graph that nobody reads costs nothing outside its program. Not in polyphonic nodes, where each voice has its own graphs.
+
 ## 0.25.1-exp.5 (`@orlarey/faustwasm`)
 
 - Faust compiler, commit `abbfa1d7c`: the bargraphs, and what only they need, are computed once per block and not at every sample. A program with many meters costs much less (32 meters: 3 ms per second of sound instead of 60, on a Mac M1).
