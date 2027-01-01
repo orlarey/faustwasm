@@ -2,6 +2,14 @@
 
 Release notes start at 0.21.0. Dates come from the version commits. Each version links to its full commit history since the previous release.
 
+## 0.25.1-exp.7 (`@orlarey/faustwasm`)
+
+- Faust compiler, commit `87b9145cb`, for the programs with loops that go through clock regions (`ondemand`, `upsampling`, `downsampling`, `interleaved`) or tables:
+    - regions that read each other in a loop are compiled, in a time that no longer explodes with their number;
+    - the content of a table can be computed by a recursion inside a region;
+    - signals read only in the past, by a region or by another delay, have their exact values;
+    - a loop that an operation bounds (`%`, `&`, `min`, `max`) is no longer refused with "can't compute the min and max values".
+
 ## 0.25.1-exp.6 (`@orlarey/faustwasm`)
 
 - Faust compiler, commit `a31bcdd67`: the primitive `graph("label", N, min, max)`, a bargraph that shows N consecutive values of a signal. It has two inputs, `start` and `x`, and gives `x`: a capture starts where `start` is not 0.
