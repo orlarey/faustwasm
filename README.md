@@ -1,7 +1,7 @@
 # FaustWasm, experimental build
 
 > [!IMPORTANT]
-> `@orlarey/faustwasm` is an experimental build of [`@grame/faustwasm`](https://github.com/grame-cncm/faustwasm) 0.25.1, by GRAME, under the same license (LGPL 2.1). It embeds a Faust compiler under development (commit `87b9145cb`, ahead of the branch `master-dev-efficiency` of [grame-cncm/faust](https://github.com/grame-cncm/faust), where it is not published yet), whose code differs from that of the published compiler for every program. For anything else than trying what follows, use `@grame/faustwasm`.
+> `@orlarey/faustwasm` is an experimental build of [`@grame/faustwasm`](https://github.com/grame-cncm/faustwasm) 0.25.1, by GRAME, under the same license (LGPL 2.1). It embeds a Faust compiler under development (commit `fe21d8250`, ahead of the branch `master-dev-efficiency` of [grame-cncm/faust](https://github.com/grame-cncm/faust), where it is not published yet), whose code differs from that of the published compiler for every program. For anything else than trying what follows, use `@grame/faustwasm`.
 
 What it adds:
 
@@ -13,7 +13,7 @@ What it adds:
 It takes the place of the official package without a change in the code of an application, by an alias in `package.json`:
 
 ```json
-"@grame/faustwasm": "npm:@orlarey/faustwasm@0.25.1-exp.7"
+"@grame/faustwasm": "npm:@orlarey/faustwasm@0.25.1-exp.8"
 ```
 
 The rest of this page is the documentation of `@grame/faustwasm`.

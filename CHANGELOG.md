@@ -2,6 +2,13 @@
 
 Release notes start at 0.21.0. Dates come from the version commits. Each version links to its full commit history since the previous release.
 
+## 0.25.1-exp.8 (`@orlarey/faustwasm`)
+
+- Faust compiler, commit `fe21d8250`. Conditions that were wrongly taken for constant keep their two branches:
+    - a comparison with zero of a value that may be the negative zero: `select2(0.0 - abs(x) >= 0.0, 10, 20)` is 20 when `x` is 0;
+    - in a clock region (`ondemand`, `upsampling`, `downsampling`), a comparison of a signal of the region with a signal from outside, when both grow without a bound;
+    - a comparison that becomes true after hours only, such as `(1.0 : + ~ _) > 3e9`.
+
 ## 0.25.1-exp.7 (`@orlarey/faustwasm`)
 
 - Faust compiler, commit `87b9145cb`, for the programs with loops that go through clock regions (`ondemand`, `upsampling`, `downsampling`, `interleaved`) or tables:
