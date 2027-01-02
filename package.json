@@ -1,6 +1,6 @@
 {
     "name": "@orlarey/faustwasm",
-    "version": "0.25.1-exp.8",
+    "version": "0.25.1-exp.9",
     "description": "Experimental build of @grame/faustwasm: clock regions, spectral and convolve",
     "main": "dist/cjs/index.js",
     "types": "dist/esm/index.d.ts",
