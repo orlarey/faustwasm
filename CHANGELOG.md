@@ -2,6 +2,11 @@
 
 Release notes start at 0.21.0. Dates come from the version commits. Each version links to its full commit history since the previous release.
 
+## 0.25.1-exp.9 (`@orlarey/faustwasm`)
+
+- The graphs of polyphonic programs are read too, with the same `getGraphs()` and `setGraphHandler()`. A `stream`, for a spectrum, is the sum of the voices, sample by sample; an `image`, for a waveform, is that of the last voice triggered. The graphs of the effect are read as in a monophonic program.
+- A stream says `lost` at each piece when the graph is smaller than the audio blocks, since values are missing between two pieces.
+
 ## 0.25.1-exp.8 (`@orlarey/faustwasm`)
 
 - Faust compiler, commit `fe21d8250`. Conditions that were wrongly taken for constant keep their two branches:

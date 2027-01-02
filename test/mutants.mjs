@@ -37,6 +37,34 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** @type {Mutant[]} */
 const MUTANTS = [
     {
+        what: 'a voice that starts inside a block is summed from its beginning',
+        file: 'src/FaustGraph.ts',
+        from: 'const offset = whole ? slice.first : 0;',
+        to: 'const offset = 0;',
+        tests: 'test/unit/graph.test.mjs'
+    },
+    {
+        what: 'the image stays on the first voice triggered',
+        file: 'src/FaustWebAudioDsp.ts',
+        from: 'this.fLastVoice = voice;',
+        to: '',
+        tests: 'test/unit/graph.test.mjs'
+    },
+    {
+        what: 'the image of a new note waits for the capture of the one before',
+        file: 'src/FaustGraph.ts',
+        from: 'if (this.fImage) this.reset(positions, voice);',
+        to: '',
+        tests: 'test/unit/graph.test.mjs'
+    },
+    {
+        what: 'voices that do not store together are summed',
+        file: 'src/FaustGraph.ts',
+        from: 'const shown = whole || equal ?',
+        to: 'const shown = most >= -1 ?',
+        tests: 'test/unit/graph.test.mjs'
+    },
+    {
         what: 'the offline render computes its last block whole',
         file: 'src/FaustOfflineProcessor.ts',
         from: 'due.length ? due : undefined,\n                    frames',

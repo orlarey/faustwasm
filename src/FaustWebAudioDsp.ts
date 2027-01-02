@@ -21,11 +21,13 @@ import FaustSensors, {
 } from './FaustSensors';
 import {
     GraphReader,
+    VoicesGraphReader,
     handlerSink,
     readingLength,
     type GraphHandler,
     type GraphReading,
-    type GraphSink
+    type GraphSink,
+    type VoiceSlice
 } from './FaustGraph';
 
 // Public API
@@ -1825,8 +1827,11 @@ export class FaustBaseWebAudioDsp implements IFaustBaseWebAudioDsp {
         return 0;
     }
 
-    /** Between two blocks: the program does not write its graphs then. */
-    protected updateGraphs() {
+    /**
+     * After a block of `_frames` samples: the program does not write its graphs
+     * between two blocks.
+     */
+    protected updateGraphs(_frames: number) {
         if (this.fGraphReaders.size === 0) return;
         this.fGraphReaders.forEach((reader) =>
             reader.read(
@@ -2556,7 +2561,7 @@ export class FaustMonoWebAudioDsp
 
         // Update bargraph
         this.updateOutputs();
-        this.updateGraphs();
+        this.updateGraphs(frames);
 
         // No NaN or Inf leaves the DSP
         this.clearNonFinite();
@@ -2849,6 +2854,13 @@ export class FaustPolyWebAudioDsp
 {
     /** The convolutions of the voices, the first ones of fConvolves; the others are those of the effect */
     private fVoiceConvolves = 0;
+    /** The graphs of the voices, the first ones of fGraphs; the others are those of the effect */
+    private fVoiceGraphs = 0;
+    private fVoicesReaders: Map<string, VoicesGraphReader> = new Map();
+    /** What each voice computed in the block */
+    private fSlices: VoiceSlice[] = [];
+    /** The voice triggered last */
+    private fLastVoice = 0;
     private fInstance: FaustPolyDspInstance;
     private fEffect!: number;
     private fJSONEffect: FaustDspMeta | null;
@@ -2887,12 +2899,15 @@ export class FaustPolyWebAudioDsp
     private fRenderSlice = (offset: number, count: number) => {
         this.setBufferOffset(offset);
         this.setMixingOffset(offset, count);
-        this.fVoiceTable.forEach((voice) => {
+        this.fVoiceTable.forEach((voice, i) => {
             if (voice.fCurNote === FaustWebAudioDspVoice.kFreeVoice) return;
             if (this.fStolen.length && this.fStolen.indexOf(voice) !== -1)
                 return;
             // Compute current note
             voice.compute(count, this.fAudioInputs, this.fAudioMixing);
+            const slice = this.fSlices[i];
+            if (slice.frames === 0) slice.first = offset;
+            slice.frames += count;
             // Mix it in result
             const level = this.fInstance.mixerAPI.mixCheckVoice(
                 count,
@@ -2936,9 +2951,10 @@ export class FaustPolyWebAudioDsp
     private renderStolenVoices(frames: number) {
         const stolen = this.fStolen;
         stolen.length = 0;
-        this.fVoiceTable.forEach((voice) => {
+        this.fVoiceTable.forEach((voice, i) => {
             if (voice.fCurNote !== FaustWebAudioDspVoice.kLegatoVoice) return;
             stolen.push(voice);
+            this.fSlices[i].frames = frames;
             // Play from current note and next note, each half on its own
             // half of the inputs
             voice.computeLegato(
@@ -3052,6 +3068,7 @@ export class FaustPolyWebAudioDsp
         // Setup GUI
         FaustBaseWebAudioDsp.parseUI(this.fJSONDsp.ui, this.fUICallback);
         this.fVoiceConvolves = this.fConvolves.length;
+        this.fVoiceGraphs = this.fGraphs.length;
         if (this.fJSONEffect)
             FaustBaseWebAudioDsp.parseUI(this.fJSONEffect.ui, this.fUICallback);
 
@@ -3061,6 +3078,7 @@ export class FaustPolyWebAudioDsp
         // Init DSP voices
         this.fVoiceTable = [];
         for (let voice = 0; voice < this.fInstance.voices; voice++) {
+            this.fSlices.push({ first: 0, frames: 0 });
             this.fVoiceTable.push(
                 new FaustWebAudioDspVoice(
                     this.fJSONDsp.size * voice,
@@ -3295,6 +3313,10 @@ export class FaustPolyWebAudioDsp
     private allocVoice(voice: number, type: number) {
         this.fVoiceTable[voice].fDate = this.fDate++;
         this.fVoiceTable[voice].fCurNote = type;
+        this.fLastVoice = voice;
+        this.fVoicesReaders.forEach((reader) =>
+            reader.trigger(this.fHEAP32, voice)
+        );
         return voice;
     }
 
@@ -3381,9 +3403,50 @@ export class FaustPolyWebAudioDsp
         return FaustWebAudioDspVoice.kNoVoice;
     }
 
-    /** Each voice has its own graphs: none is read. */
-    getGraphs() {
-        return [];
+    /**
+     * A graph of the voices: the sum of all for a stream, the voice triggered
+     * last for an image. A graph of the effect is read as in a monophonic DSP.
+     */
+    readGraph(path: string, sink: GraphSink | null, reading: GraphReading) {
+        const at = this.fGraphs.findIndex((item) => item.address === path);
+        if (at < 0 || at >= this.fVoiceGraphs)
+            return super.readGraph(path, sink, reading);
+        this.fVoicesReaders.delete(path);
+        if (sink) {
+            const reader = new VoicesGraphReader(
+                this.fGraphs[at],
+                reading,
+                sink,
+                this.fJSONDsp.size,
+                this.fSlices,
+                this.fBufferSize
+            );
+            reader.start(this.fHEAP32);
+            this.fVoicesReaders.set(path, reader);
+        }
+        return true;
+    }
+
+    protected get graphBase() {
+        return this.fEffect;
+    }
+
+    destroy() {
+        super.destroy();
+        this.fVoicesReaders.clear();
+    }
+
+    protected updateGraphs(frames: number) {
+        super.updateGraphs(frames);
+        this.fVoicesReaders.forEach((reader) =>
+            reader.read(
+                this.fHEAPF,
+                this.fHEAP32,
+                this.fLastVoice,
+                frames,
+                this.fBufferSize
+            )
+        );
     }
 
     // Public API
@@ -3456,6 +3519,7 @@ export class FaustPolyWebAudioDsp
             this.fAudioOutputs
         );
         this.fVoiceTable.forEach((voice) => (voice.fLevel = 0));
+        this.fSlices.forEach((slice) => (slice.frames = slice.first = 0));
         this.renderStolenVoices(frames);
 
         // Compute -- in slices around the events, if there are any
@@ -3484,6 +3548,7 @@ export class FaustPolyWebAudioDsp
 
         // Update bargraph
         this.updateOutputs();
+        this.updateGraphs(frames);
 
         // No NaN or Inf leaves the DSP
         this.clearNonFinite();

@@ -276,35 +276,195 @@ test('a handler that fails gives its buffer back', async () => {
     assert.equal(calls, 5);
 });
 
-test('a polyphonic node gives no graph and plays', async () => {
+/** The voices: a sound that depends on the key and lasts after the release. */
+const VOICES = `
+gate = button("gate");
+key = hslider("key", 60, 0, 127, 1);
+phase = (+(key / 1024) : \\(x).(x - int(x))) ~ _;
+sound = (phase - 0.5) * (max(gate) ~ *(0.995)) / 4;
+process = sound <: attach(_, (1, _ : graph("all", 1024, -1, 1)))
+    : \\(x).(attach(x, (key > 62, x : graph("high", 1024, -1, 1))))
+    : \\(x).(attach(x, (gate > gate', key : graph("image", 300, 0, 127))));
+effect = *(0.5) <: attach(_, (1, _ : graph("effect", 1024, -1, 1)));
+`;
+
+/** @returns {Promise<any>} */
+const polyGenerator = async () => {
     const generator = new FaustPolyDspGenerator();
-    await generator.compile(
-        compiler,
-        'grpoly',
-        `gate = button("gate");
-         process = gate <: attach(_, (1, _ : graph("g", 256, 0, 1)));`,
-        '-ftz 2'
-    );
+    await generator.compile(compiler, 'grpoly', VOICES, '-ftz 2');
     assert.ok(generator.voiceFactory, 'the voices have to have compiled');
-    for (const sp of [false, true]) {
-        resetClock();
-        /** @type {any} */ const node = await generator.createNode(
-            audioContext(),
-            2,
-            'grpoly',
-            generator.voiceFactory,
-            generator.mixerModule,
-            generator.effectFactory,
-            sp,
-            BLOCK
-        );
-        assert.deepEqual(node.getGraphs(), []);
-        assert.equal(
-            node.setGraphHandler('/grpoly/g', () => {}),
-            false
-        );
-        node.keyOn(0, 60, 100);
-        const [out] = renderNode(node, 8 * BLOCK);
-        assert.ok(out.some((value) => value !== 0));
-    }
+    assert.ok(generator.effectFactory, 'the effect has to have compiled');
+    return generator;
+};
+
+/** What a stream gives: its values, and where it was cut. */
+const stream = (dsp, path) => {
+    /** @type {{ values: number[], cuts: number[] }} */
+    const got = { values: [], cuts: [] };
+    const known = dsp.setGraphHandler(
+        path,
+        (values, lost) => {
+            if (lost) got.cuts.push(got.values.length);
+            got.values.push(...values);
+        },
+        'stream'
+    );
+    assert.equal(known, true);
+    return got;
+};
+
+const assertNear = (got, expected, what) => {
+    got.forEach((value, i) =>
+        assert.ok(
+            Math.abs(value - expected[i]) < 1e-6,
+            `${what} at ${i}: ${value}, expected ${expected[i]}`
+        )
+    );
+};
+
+test('the stream of the voices is the sum that one hears', async () => {
+    const generator = await polyGenerator();
+    const dsp = await generator.createOfflineProcessor(SAMPLE_RATE, BLOCK, 4);
+    const sum = stream(dsp, '/grpoly/all');
+    const after = stream(dsp, '/grpoly/effect');
+    const on = (frame, key) => ({
+        frame,
+        apply: () => dsp.keyOn(0, key, 100)
+    });
+    const off = (frame, key) => ({ frame, apply: () => dsp.keyOff(0, key, 0) });
+    // Notes that begin and end inside a block, voices that die away and are
+    // used again, and a silence at both ends
+    const length = 100 * BLOCK;
+    const [sound] = dsp.render([], length, {
+        events: [
+            on(700, 50),
+            on(1000, 70),
+            off(2003, 50),
+            on(2005, 64),
+            off(3000, 70),
+            off(3001, 64),
+            on(6500, 41),
+            off(8000, 41)
+        ]
+    });
+    assert.ok(sum.values.length >= length - 512);
+    assert.ok(Math.max(...sound) > 0.1);
+    assert.equal(sound[200], 0);
+    assertNear(
+        sum.values,
+        Array.from(sound, (v) => 2 * v),
+        'the sum of the voices'
+    );
+    assertNear(after.values, sound, 'the graph of the effect');
+    assert.deepEqual([sum.cuts, after.cuts], [[], []]);
 });
+
+test('voices that do not store together give the last one, and say so', async () => {
+    const generator = await polyGenerator();
+    const dsp = await generator.createOfflineProcessor(SAMPLE_RATE, BLOCK, 4);
+    const high = stream(dsp, '/grpoly/high');
+    dsp.keyOn(0, 70, 100);
+    const [alone] = dsp.render([], 16 * BLOCK);
+    assertNear(
+        high.values,
+        Array.from(alone, (v) => 2 * v),
+        'one voice'
+    );
+    assert.deepEqual(high.cuts, []);
+    // A voice that stores nothing is triggered: nothing more is given
+    dsp.keyOn(0, 50, 100);
+    dsp.render([], 16 * BLOCK);
+    assert.equal(high.values.length, 16 * BLOCK);
+    // Then one that stores, under which the others are not added
+    dsp.keyOn(0, 80, 100);
+    dsp.render([], 16 * BLOCK);
+    assert.deepEqual(high.cuts, [16 * BLOCK]);
+    const level = Math.max(...high.values.slice(16 * BLOCK));
+    assert.ok(level < 0.126, `${level}: a single voice`);
+});
+
+test('an image is that of the last voice triggered, and stays on it', async () => {
+    const generator = await polyGenerator();
+    const dsp = await generator.createOfflineProcessor(SAMPLE_RATE, BLOCK, 3);
+    const got = [];
+    dsp.setGraphHandler('/grpoly/image', (values) => {
+        assert.equal(values.length, 300);
+        assert.ok(values.every((v) => v === values[0]));
+        got.push(values[0]);
+    });
+    dsp.keyOn(0, 50, 100);
+    dsp.render([], 8 * BLOCK);
+    assert.deepEqual(got, [50]);
+    // Two notes together: the second one only
+    dsp.keyOn(0, 70, 100);
+    dsp.keyOn(0, 80, 100);
+    dsp.render([], 8 * BLOCK);
+    assert.deepEqual(got, [50, 80]);
+    dsp.keyOff(0, 80, 0);
+    dsp.render([], 8 * BLOCK);
+    assert.deepEqual(got, [50, 80]);
+    // No voice is free: this one takes the place of a voice that plays
+    dsp.keyOn(0, 90, 100);
+    dsp.render([], 8 * BLOCK);
+    assert.deepEqual(got, [50, 80, 90]);
+});
+
+test('the image of a note is not that of the note it takes the place of', async () => {
+    const generator = await polyGenerator();
+    const dsp = await generator.createOfflineProcessor(SAMPLE_RATE, BLOCK, 1);
+    const got = [];
+    dsp.setGraphHandler('/grpoly/image', (values) => {
+        got.push([values[0], values[299]]);
+    });
+    dsp.keyOn(0, 50, 100);
+    dsp.render([], BLOCK);
+    // 128 values of the first note are there
+    dsp.keyOn(0, 70, 100);
+    dsp.render([], 8 * BLOCK);
+    assert.deepEqual(got, [[70, 70]]);
+});
+
+for (const sp of [false, true]) {
+    test(`a polyphonic ${sp ? 'ScriptProcessor' : 'AudioWorklet'} node has the graphs of a voice once, and those of the effect`, async () => {
+        const generator = await polyGenerator();
+        const play = async (read) => {
+            resetClock();
+            const node = await generator.createNode(
+                audioContext(),
+                4,
+                'grpoly',
+                generator.voiceFactory,
+                generator.mixerModule,
+                generator.effectFactory,
+                sp,
+                BLOCK
+            );
+            const got = read && stream(node, '/grpoly/all');
+            assert.deepEqual(
+                node
+                    .getGraphs()
+                    .map((g) => g.address)
+                    .sort(),
+                [
+                    '/grpoly/all',
+                    '/grpoly/effect',
+                    '/grpoly/high',
+                    '/grpoly/image'
+                ]
+            );
+            node.keyOn(0, 60, 100);
+            node.keyOn(0, 67, 100);
+            const [out] = renderNode(node, 40 * BLOCK);
+            return { got, out: [...out] };
+        };
+        const quiet = await play(false);
+        const { got, out } = await play(true);
+        assert.deepEqual(out, quiet.out, 'the same sound');
+        assert.equal(got.values.length, 40 * BLOCK);
+        assertNear(
+            got.values,
+            out.map((v) => 2 * v),
+            'the sum of the voices'
+        );
+    });
+}

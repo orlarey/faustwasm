@@ -621,11 +621,6 @@ export class FaustPolyAudioWorkletNode
 
     // Public API
 
-    /** Each voice has its own graphs: none is read. */
-    getGraphs() {
-        return [];
-    }
-
     // `keyOn` and `keyOff` are inherited: the base posts the same message,
     // which the processor routes to the polyphonic DSP.
 

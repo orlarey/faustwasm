@@ -30,9 +30,9 @@ export type GraphReading = 'image' | 'stream';
  * for that moment before the next capture, so a handler that returns the
  * promise of the next frame of the screen gets one image per frame at most.
  *
- * `lost` tells that pieces of a stream were dropped before this one, because
- * the handler did not keep up: its values do not follow those of the last
- * piece.
+ * `lost` tells that the values of a stream do not follow those of the last
+ * piece: pieces were dropped because the handler did not keep up, the graph is
+ * smaller than the audio blocks, or a polyphonic DSP shows another voice.
  */
 export type GraphHandler = (
     values: Float32Array,
@@ -112,13 +112,144 @@ export class GraphReader {
         const first = (base + this.item.index) / values.BYTES_PER_ELEMENT;
         const taken = this.fSink(
             values.subarray(first, first + count),
-            this.fLost
+            this.fLost || bufferSize > size
         );
         if (this.reading === 'image') {
             if (!taken) return;
         } else this.fLost = !taken;
         this.fBlocks = 0;
         if (this.reading === 'stream' || count === size) positions[at] = 0;
+    }
+}
+
+/** What a voice computed in a block: `frames` samples from `first`. */
+export interface VoiceSlice {
+    first: number;
+    frames: number;
+}
+
+/**
+ * What reads one graph of the voices of a polyphonic DSP, between two blocks.
+ *
+ * - `image`: the captures of the voice that was triggered last. A capture
+ *   starts on the signal of its voice: those of two voices do not line up, and
+ *   their sum would be the image of no signal;
+ * - `stream`: the sum of the voices, sample by sample, as one hears them. A
+ *   voice that is not computed counts for zero. When the voices did not store
+ *   their values at the same samples, those of the last voice triggered.
+ */
+export class VoicesGraphReader {
+    private readonly fImage: GraphReader | null;
+    /** The values of the stream that wait to be given, and their number */
+    private readonly fSum: Float64Array;
+    private fCount = 0;
+    private fLost = false;
+    /** The voice of the last block, or the sum of all */
+    private fShown = VoicesGraphReader.kSum;
+    private static readonly kSum = -1;
+
+    constructor(
+        readonly item: FaustUIOutputItem,
+        readonly reading: GraphReading,
+        private readonly fSink: GraphSink,
+        /** The size of the DSP struct of a voice: they follow each other */
+        private readonly fVoiceSize: number,
+        private readonly fSlices: VoiceSlice[],
+        bufferSize: number
+    ) {
+        this.fImage =
+            reading === 'image' ? new GraphReader(item, reading, fSink) : null;
+        this.fSum = new Float64Array(
+            this.fImage ? 0 : readingLength(item.size!, reading, bufferSize)
+        );
+    }
+
+    /** Forget the values already there. */
+    start(positions: Int32Array) {
+        this.fSlices.forEach((_, voice) => this.reset(positions, voice));
+    }
+
+    private at(voice: number) {
+        return (voice * this.fVoiceSize + this.item.position!) >> 2;
+    }
+
+    private reset(positions: Int32Array, voice: number) {
+        positions[this.at(voice)] = 0;
+    }
+
+    /** A voice is triggered: its captures show the new note. */
+    trigger(positions: Int32Array, voice: number) {
+        if (this.fImage) this.reset(positions, voice);
+    }
+
+    /** After a block of `frames` samples, `last` the voice triggered last. */
+    read(
+        values: Float32Array | Float64Array,
+        positions: Int32Array,
+        last: number,
+        frames: number,
+        bufferSize: number
+    ) {
+        if (this.fImage) {
+            const base = last * this.fVoiceSize;
+            this.fImage.read(values, positions, base, bufferSize);
+            return;
+        }
+        // The values of every voice at their own samples, or as many for all
+        let whole = true;
+        let equal = true;
+        let most = -1;
+        this.fSlices.forEach((slice, voice) => {
+            if (slice.frames === 0) return;
+            const count = positions[this.at(voice)];
+            if (count !== slice.frames) whole = false;
+            if (most !== -1 && count !== most) equal = false;
+            most = Math.max(most, count);
+        });
+        const shown = whole || equal ? VoicesGraphReader.kSum : last;
+        if (shown !== this.fShown) {
+            this.flush();
+            this.fLost = true;
+            this.fShown = shown;
+        }
+        const count = Math.min(
+            this.fSum.length,
+            shown !== VoicesGraphReader.kSum
+                ? positions[this.at(shown)]
+                : whole
+                  ? frames
+                  : most
+        );
+        if (this.fCount + count > this.fSum.length) this.flush();
+        const sum = this.fSum;
+        sum.fill(0, this.fCount, this.fCount + count);
+        this.fSlices.forEach((slice, voice) => {
+            const stored = positions[this.at(voice)];
+            this.reset(positions, voice);
+            if (slice.frames === 0) return;
+            if (shown !== VoicesGraphReader.kSum && voice !== shown) return;
+            const from =
+                (voice * this.fVoiceSize + this.item.index) /
+                values.BYTES_PER_ELEMENT;
+            const offset = whole ? slice.first : 0;
+            const taken = Math.min(stored, count - offset);
+            for (let i = 0; i < taken; i++)
+                sum[this.fCount + offset + i] += values[from + i];
+        });
+        this.fCount += count;
+        // All the values of the block do not fit in the graph
+        if (bufferSize > this.item.size!) this.fLost = true;
+        if (this.fCount + bufferSize > sum.length) this.flush();
+    }
+
+    private flush() {
+        if (this.fCount === 0) return;
+        const taken = this.fSink(
+            this.fSum.subarray(0, this.fCount),
+            this.fLost
+        );
+        this.fLost = !taken;
+        this.fCount = 0;
     }
 }
 
